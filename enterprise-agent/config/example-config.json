@@ -1,0 +1,111 @@
+{
+  "search_engines": [
+    {
+      "type": "confluence",
+      "name": "Engineering Wiki",
+      "enabled": true,
+      "base_url": "https://wiki.yourcompany.com",
+      "username": "api-user@yourcompany.com",
+      "api_key": "${CONFLUENCE_API_KEY}",
+      "config": {
+        "default_spaces": ["ENG", "ARCH", "SEC"],
+        "include_attachments": false
+      }
+    },
+    {
+      "type": "jira",
+      "name": "Engineering Jira",
+      "enabled": true,
+      "base_url": "https://jira.yourcompany.com",
+      "username": "api-user@yourcompany.com",
+      "api_key": "${JIRA_API_KEY}",
+      "config": {
+        "default_projects": ["ENG", "PLAT"],
+        "max_results": 50
+      }
+    },
+    {
+      "type": "mock",
+      "name": "Test Search (for development)",
+      "enabled": false,
+      "config": {
+        "sample_data": true
+      }
+    }
+  ],
+  "agents": [
+    {
+      "type": "searcher",
+      "name": "enterprise-search-agent",
+      "description": "Searches across all enterprise knowledge sources including Confluence, Jira, and GitHub",
+      "enabled": true,
+      "config": {
+        "max_sources": 10,
+        "relevance_threshold": 0.7
+      }
+    },
+    {
+      "type": "coder",
+      "name": "code-generation-agent",
+      "description": "Generates and modifies code based on specifications and best practices",
+      "enabled": true,
+      "config": {
+        "languages": ["go", "python", "javascript", "typescript"],
+        "include_tests": true,
+        "code_style": "company-standard"
+      }
+    },
+    {
+      "type": "planner",
+      "name": "implementation-planner",
+      "description": "Creates detailed implementation plans with tasks and dependencies",
+      "enabled": true,
+      "config": {
+        "max_tasks": 20,
+        "include_estimates": true
+      }
+    },
+    {
+      "type": "clarifier",
+      "name": "requirements-clarifier",
+      "description": "Asks targeted questions to clarify ambiguous requirements",
+      "enabled": true,
+      "config": {
+        "question_categories": [
+          "functional_requirements",
+          "non_functional_requirements",
+          "performance",
+          "security",
+          "edge_cases",
+          "error_handling",
+          "user_experience",
+          "data_requirements",
+          "integration_requirements",
+          "acceptance_criteria",
+          "out_of_scope"
+        ]
+      }
+    }
+  ],
+  "llm_provider": "openai",
+  "llm_model": "gpt-4",
+  "llm_api_key": "${OPENAI_API_KEY}",
+  "llm_config": {
+    "temperature": 0.3,
+    "max_tokens": 2000,
+    "top_p": 1.0,
+    "frequency_penalty": 0.0,
+    "presence_penalty": 0.0
+  },
+  "enable_spec_workflow": true,
+  "enable_multi_agent": true,
+  "enable_semantic_search": false,
+  "max_context_tokens": 8000,
+  "log_level": "info",
+  "metadata": {
+    "environment": "production",
+    "version": "1.0.0",
+    "company": "YourCompany",
+    "deployment": "enterprise"
+  }
+}

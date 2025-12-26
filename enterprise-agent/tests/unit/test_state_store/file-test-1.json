@@ -1,0 +1,16 @@
+{
+  "session_id": "file-test-1",
+  "messages": [
+    {
+      "id": "1",
+      "role": "user",
+      "content": "Test message",
+      "timestamp": "0001-01-01T00:00:00Z"
+    }
+  ],
+  "context": {
+    "key": "value"
+  },
+  "phase": "initial",
+  "last_updated": "2025-12-26T07:29:33.23894573Z"
+}
