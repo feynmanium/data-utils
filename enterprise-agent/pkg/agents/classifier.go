@@ -255,8 +255,8 @@ func (r *AgentRouter) Route(ctx context.Context, classification *common.Classifi
 		if err != nil {
 			return nil, err
 		}
-		request.Classification = classification
 	}
+	request.Classification = classification
 
 	// Find best agent
 	type agentScore struct {

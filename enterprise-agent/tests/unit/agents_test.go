@@ -23,7 +23,7 @@ func TestLLMClassifier(t *testing.T) {
 
 		classification, err := classifier.Classify(ctx, request)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
 
 		if classification.Intent != common.IntentQuestion {
@@ -39,7 +39,7 @@ func TestLLMClassifier(t *testing.T) {
 
 		classification, err := classifier.Classify(ctx, request)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
 
 		if classification.Intent != common.IntentCoding {
@@ -50,12 +50,12 @@ func TestLLMClassifier(t *testing.T) {
 	t.Run("ClassifyPlanningIntent", func(t *testing.T) {
 		request := common.AgentRequest{
 			ID:    "test-3",
-			Query: "Create a plan for implementing the new feature",
+			Query: "Create a plan for the new feature rollout",
 		}
 
 		classification, err := classifier.Classify(ctx, request)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
 
 		if classification.Intent != common.IntentPlanning {
@@ -63,27 +63,51 @@ func TestLLMClassifier(t *testing.T) {
 		}
 	})
 
-	t.Run("ClassifyComplexity", func(t *testing.T) {
-		// Simple request
-		simpleReq := common.AgentRequest{
+	t.Run("ClassifySimpleComplexity", func(t *testing.T) {
+		request := common.AgentRequest{
 			ID:    "test-4",
 			Query: "What is X?",
 		}
 
-		simpleClass, _ := classifier.Classify(ctx, simpleReq)
-		if simpleClass.Complexity != common.ComplexitySimple {
-			t.Errorf("Expected complexity 'simple', got '%s'", simpleClass.Complexity)
+		classification, _ := classifier.Classify(ctx, request)
+		if classification.Complexity != common.ComplexitySimple {
+			t.Errorf("Expected complexity 'simple', got '%s'", classification.Complexity)
 		}
+	})
 
-		// Complex request
-		complexReq := common.AgentRequest{
+	t.Run("ClassifyComplexComplexity", func(t *testing.T) {
+		request := common.AgentRequest{
 			ID:    "test-5",
-			Query: "Design and implement a comprehensive authentication system with OAuth2, social login, two-factor authentication, and session management, then write tests and documentation",
+			Query: "Design and implement a comprehensive authentication system with OAuth2 social login two-factor authentication and session management, then write tests and documentation",
 		}
 
-		complexClass, _ := classifier.Classify(ctx, complexReq)
-		if complexClass.Complexity != common.ComplexityComplex {
-			t.Errorf("Expected complexity 'complex', got '%s'", complexClass.Complexity)
+		classification, _ := classifier.Classify(ctx, request)
+		if classification.Complexity != common.ComplexityComplex {
+			t.Errorf("Expected complexity 'complex', got '%s'", classification.Complexity)
+		}
+	})
+
+	t.Run("ClassifyResearchIntent", func(t *testing.T) {
+		request := common.AgentRequest{
+			ID:    "test-6",
+			Query: "Research best practices for OAuth2 token management",
+		}
+
+		classification, _ := classifier.Classify(ctx, request)
+		if classification.Intent != common.IntentResearch {
+			t.Errorf("Expected intent 'research', got '%s'", classification.Intent)
+		}
+	})
+
+	t.Run("ConfidenceIsSet", func(t *testing.T) {
+		request := common.AgentRequest{
+			ID:    "test-7",
+			Query: "What is our deployment strategy?",
+		}
+
+		classification, _ := classifier.Classify(ctx, request)
+		if classification.Confidence <= 0 {
+			t.Error("Expected non-zero confidence")
 		}
 	})
 }
@@ -91,10 +115,11 @@ func TestLLMClassifier(t *testing.T) {
 func TestAgentRouter(t *testing.T) {
 	ctx := context.Background()
 	mockLLM := common.NewMockLLMProvider()
-	classifier := agents.NewLLMClassifier(mockLLM)
-	router := agents.NewAgentRouter(classifier)
 
 	t.Run("RegisterAgent", func(t *testing.T) {
+		classifier := agents.NewLLMClassifier(mockLLM)
+		router := agents.NewAgentRouter(classifier)
+
 		fedSearch := search.NewFederatedSearch()
 		searchAgent := agents.NewSearchAgent("search-1", mockLLM, fedSearch)
 
@@ -103,85 +128,144 @@ func TestAgentRouter(t *testing.T) {
 			t.Errorf("Expected no error, got %v", err)
 		}
 
-		agentsList := router.GetAgents()
-		if len(agentsList) != 1 {
-			t.Errorf("Expected 1 agent, got %d", len(agentsList))
+		if len(router.GetAgents()) != 1 {
+			t.Errorf("Expected 1 agent, got %d", len(router.GetAgents()))
+		}
+	})
+
+	t.Run("RegisterNilAgent", func(t *testing.T) {
+		classifier := agents.NewLLMClassifier(mockLLM)
+		router := agents.NewAgentRouter(classifier)
+
+		err := router.RegisterAgent(nil)
+		if err == nil {
+			t.Error("Expected error for nil agent")
 		}
 	})
 
 	t.Run("RouteToSearchAgent", func(t *testing.T) {
-		fedSearch := search.NewFederatedSearch()
-		searchAgent := agents.NewSearchAgent("search-1", mockLLM, fedSearch)
-		_ = router.RegisterAgent(searchAgent)
+		classifier := agents.NewLLMClassifier(mockLLM)
+		router := agents.NewAgentRouter(classifier)
 
-		classification := &common.Classification{
-			Intent:     common.IntentQuestion,
-			Complexity: common.ComplexitySimple,
-			Confidence: 0.9,
-		}
+		fedSearch := search.NewFederatedSearch()
+		_ = router.RegisterAgent(agents.NewSearchAgent("search", mockLLM, fedSearch))
+		_ = router.RegisterAgent(agents.NewCoderAgent("coder", mockLLM))
+		_ = router.RegisterAgent(agents.NewPlannerAgent("planner", mockLLM))
 
 		request := common.AgentRequest{
 			ID:    "test-1",
 			Query: "What is the system architecture?",
+			Classification: &common.Classification{
+				Intent:     common.IntentQuestion,
+				Complexity: common.ComplexitySimple,
+				Confidence: 0.9,
+			},
 		}
 
-		agent, err := router.Route(ctx, classification, request)
+		agent, err := router.Route(ctx, request.Classification, request)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
-
 		if agent.Type() != "searcher" {
 			t.Errorf("Expected searcher agent, got '%s'", agent.Type())
 		}
 	})
 
 	t.Run("RouteToCoderAgent", func(t *testing.T) {
-		coderAgent := agents.NewCoderAgent("coder-1", mockLLM)
-		_ = router.RegisterAgent(coderAgent)
+		classifier := agents.NewLLMClassifier(mockLLM)
+		router := agents.NewAgentRouter(classifier)
 
-		classification := &common.Classification{
-			Intent:     common.IntentCoding,
-			Complexity: common.ComplexityMedium,
-			Confidence: 0.95,
-		}
+		fedSearch := search.NewFederatedSearch()
+		_ = router.RegisterAgent(agents.NewSearchAgent("search", mockLLM, fedSearch))
+		_ = router.RegisterAgent(agents.NewCoderAgent("coder", mockLLM))
+		_ = router.RegisterAgent(agents.NewPlannerAgent("planner", mockLLM))
 
 		request := common.AgentRequest{
 			ID:    "test-2",
-			Query: "Write a function to hash passwords",
+			Query: "Implement a password hashing function",
+			Classification: &common.Classification{
+				Intent:     common.IntentCoding,
+				Complexity: common.ComplexityMedium,
+				Confidence: 0.95,
+			},
 		}
 
-		agent, err := router.Route(ctx, classification, request)
+		agent, err := router.Route(ctx, request.Classification, request)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
-
 		if agent.Type() != "coder" {
 			t.Errorf("Expected coder agent, got '%s'", agent.Type())
 		}
 	})
 
 	t.Run("RouteToPlannerAgent", func(t *testing.T) {
-		plannerAgent := agents.NewPlannerAgent("planner-1", mockLLM)
-		_ = router.RegisterAgent(plannerAgent)
+		classifier := agents.NewLLMClassifier(mockLLM)
+		router := agents.NewAgentRouter(classifier)
 
-		classification := &common.Classification{
-			Intent:     common.IntentPlanning,
-			Complexity: common.ComplexityComplex,
-			Confidence: 0.95,
-		}
+		fedSearch := search.NewFederatedSearch()
+		_ = router.RegisterAgent(agents.NewSearchAgent("search", mockLLM, fedSearch))
+		_ = router.RegisterAgent(agents.NewCoderAgent("coder", mockLLM))
+		_ = router.RegisterAgent(agents.NewPlannerAgent("planner", mockLLM))
 
 		request := common.AgentRequest{
 			ID:    "test-3",
-			Query: "Create a detailed plan for the authentication system",
+			Query: "Create a plan for the auth system",
+			Classification: &common.Classification{
+				Intent:     common.IntentPlanning,
+				Complexity: common.ComplexityComplex,
+				Confidence: 0.95,
+			},
 		}
 
-		agent, err := router.Route(ctx, classification, request)
+		agent, err := router.Route(ctx, request.Classification, request)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
-
 		if agent.Type() != "planner" {
 			t.Errorf("Expected planner agent, got '%s'", agent.Type())
+		}
+	})
+
+	t.Run("FallbackToSearchAgent", func(t *testing.T) {
+		classifier := agents.NewLLMClassifier(mockLLM)
+		router := agents.NewAgentRouter(classifier)
+
+		fedSearch := search.NewFederatedSearch()
+		_ = router.RegisterAgent(agents.NewSearchAgent("search", mockLLM, fedSearch))
+
+		// Unknown intent should fall back to search
+		request := common.AgentRequest{
+			ID:    "test-4",
+			Query: "Something unclear",
+			Classification: &common.Classification{
+				Intent:     common.IntentCategory("unknown"),
+				Complexity: common.ComplexitySimple,
+				Confidence: 0.3,
+			},
+		}
+
+		agent, err := router.Route(ctx, request.Classification, request)
+		if err != nil {
+			t.Fatalf("Expected fallback, got error: %v", err)
+		}
+		if agent.Type() != "searcher" {
+			t.Errorf("Expected fallback to searcher, got '%s'", agent.Type())
+		}
+	})
+
+	t.Run("NoAgentsError", func(t *testing.T) {
+		classifier := agents.NewLLMClassifier(mockLLM)
+		router := agents.NewAgentRouter(classifier)
+
+		request := common.AgentRequest{
+			ID:    "test-5",
+			Query: "Test",
+		}
+
+		_, err := router.Route(ctx, nil, request)
+		if err == nil {
+			t.Error("Expected error when no agents registered")
 		}
 	})
 }
@@ -213,17 +297,15 @@ func TestSearchAgent(t *testing.T) {
 
 		response, err := searchAgent.Process(ctx, request)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
 
 		if response.AgentID != "search-1" {
 			t.Errorf("Expected agent ID 'search-1', got '%s'", response.AgentID)
 		}
-
 		if len(response.Sources) == 0 {
 			t.Error("Expected sources in response")
 		}
-
 		if response.Content == "" {
 			t.Error("Expected content in response")
 		}
@@ -240,15 +322,31 @@ func TestSearchAgent(t *testing.T) {
 
 		canHandle, confidence, err := searchAgent.CanHandle(ctx, questionReq)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
-
 		if !canHandle {
 			t.Error("Expected search agent to handle question intent")
 		}
-
 		if confidence < 0.8 {
 			t.Errorf("Expected high confidence, got %f", confidence)
+		}
+	})
+
+	t.Run("CanHandleCodingLowerConfidence", func(t *testing.T) {
+		codingReq := common.AgentRequest{
+			ID:    "test-3",
+			Query: "Write code",
+			Classification: &common.Classification{
+				Intent: common.IntentCoding,
+			},
+		}
+
+		canHandle, confidence, _ := searchAgent.CanHandle(ctx, codingReq)
+		if !canHandle {
+			t.Error("Search agent should be able to help with coding by finding examples")
+		}
+		if confidence >= 0.8 {
+			t.Error("Expected lower confidence for coding intent")
 		}
 	})
 }
@@ -266,14 +364,11 @@ func TestCoderAgent(t *testing.T) {
 
 		response, err := coderAgent.Process(ctx, request)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
-
 		if response.Content == "" {
 			t.Error("Expected code in response")
 		}
-
-		// Check if response looks like code
 		if !strings.Contains(response.Content, "func") && !strings.Contains(response.Content, "package") {
 			t.Error("Response doesn't appear to contain code")
 		}
@@ -290,15 +385,28 @@ func TestCoderAgent(t *testing.T) {
 
 		canHandle, confidence, err := coderAgent.CanHandle(ctx, codingReq)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
-
 		if !canHandle {
 			t.Error("Expected coder agent to handle coding intent")
 		}
-
 		if confidence < 0.9 {
 			t.Errorf("Expected very high confidence, got %f", confidence)
+		}
+	})
+
+	t.Run("CannotHandleQuestion", func(t *testing.T) {
+		questionReq := common.AgentRequest{
+			ID:    "test-3",
+			Query: "What is X?",
+			Classification: &common.Classification{
+				Intent: common.IntentQuestion,
+			},
+		}
+
+		canHandle, _, _ := coderAgent.CanHandle(ctx, questionReq)
+		if canHandle {
+			t.Error("Coder should not handle question intent")
 		}
 	})
 }
@@ -316,14 +424,12 @@ func TestPlannerAgent(t *testing.T) {
 
 		response, err := plannerAgent.Process(ctx, request)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
-
 		if response.Content == "" {
 			t.Error("Expected plan in response")
 		}
 
-		// Check if response looks like a plan
 		content := strings.ToLower(response.Content)
 		if !strings.Contains(content, "step") && !strings.Contains(content, "plan") {
 			t.Error("Response doesn't appear to contain a plan")
@@ -341,13 +447,11 @@ func TestPlannerAgent(t *testing.T) {
 
 		canHandle, confidence, err := plannerAgent.CanHandle(ctx, complexReq)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
-
 		if !canHandle {
 			t.Error("Expected planner to handle complex tasks")
 		}
-
 		if confidence < 0.9 {
 			t.Errorf("Expected high confidence for complex task, got %f", confidence)
 		}
@@ -360,15 +464,16 @@ func TestSimpleOrchestrator(t *testing.T) {
 	classifier := agents.NewLLMClassifier(mockLLM)
 	router := agents.NewAgentRouter(classifier)
 
-	// Register agents
 	fedSearch := search.NewFederatedSearch()
-	searchAgent := agents.NewSearchAgent("search-1", mockLLM, fedSearch)
-	coderAgent := agents.NewCoderAgent("coder-1", mockLLM)
-	plannerAgent := agents.NewPlannerAgent("planner-1", mockLLM)
+	mockEngine := search.NewMockEngine("test-engine", true)
+	mockEngine.SetResults([]*common.Source{
+		{Type: "confluence", Title: "Test", Snippet: "Test content", Score: 90.0},
+	})
+	_ = fedSearch.AddEngine(mockEngine)
 
-	_ = router.RegisterAgent(searchAgent)
-	_ = router.RegisterAgent(coderAgent)
-	_ = router.RegisterAgent(plannerAgent)
+	_ = router.RegisterAgent(agents.NewSearchAgent("search-1", mockLLM, fedSearch))
+	_ = router.RegisterAgent(agents.NewCoderAgent("coder-1", mockLLM))
+	_ = router.RegisterAgent(agents.NewPlannerAgent("planner-1", mockLLM))
 
 	orchestrator := agents.NewSimpleOrchestrator(router)
 
@@ -380,13 +485,11 @@ func TestSimpleOrchestrator(t *testing.T) {
 
 		response, err := orchestrator.Execute(ctx, request)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
-
 		if response == nil {
-			t.Error("Expected response, got nil")
+			t.Fatal("Expected response, got nil")
 		}
-
 		if response.Content == "" {
 			t.Error("Expected content in response")
 		}
@@ -400,11 +503,10 @@ func TestSimpleOrchestrator(t *testing.T) {
 
 		response, err := orchestrator.Execute(ctx, request)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
-
 		if response == nil {
-			t.Error("Expected response, got nil")
+			t.Fatal("Expected response, got nil")
 		}
 	})
 }

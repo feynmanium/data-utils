@@ -15,7 +15,8 @@ import (
 )
 
 func main() {
-	fmt.Println("=== Enterprise Agent Framework - Complete Workflow Demo ===\n")
+	fmt.Println("=== Enterprise Agent Framework - Complete Workflow Demo ===")
+	fmt.Println()
 
 	ctx := context.Background()
 
@@ -50,7 +51,8 @@ func main() {
 	stateStore := ctx_pkg.NewInMemoryStateStore()
 	contextManager := ctx_pkg.NewContextManager(stateStore, llm, 8000)
 
-	fmt.Println("✓ Components initialized\n")
+	fmt.Println("✓ Components initialized")
+	fmt.Println()
 
 	// Step 2: Research Phase - Search Enterprise Knowledge
 	fmt.Println("Step 2: Research Phase - Searching enterprise knowledge...")

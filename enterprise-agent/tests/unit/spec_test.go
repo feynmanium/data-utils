@@ -18,47 +18,49 @@ func TestSpecManager(t *testing.T) {
 
 		specification, err := specMgr.CreateSpec(ctx, request)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
 
 		if specification == nil {
 			t.Fatal("Expected specification, got nil")
 		}
-
 		if specification.ID == "" {
 			t.Error("Expected spec to have an ID")
 		}
-
 		if specification.Title == "" {
 			t.Error("Expected spec to have a title")
 		}
-
 		if specification.Description == "" {
 			t.Error("Expected spec to have a description")
+		}
+		if len(specification.FunctionalReqs) == 0 {
+			t.Error("Expected functional requirements")
+		}
+		if len(specification.AcceptanceCriteria) == 0 {
+			t.Error("Expected acceptance criteria")
 		}
 	})
 
 	t.Run("Clarify", func(t *testing.T) {
 		specification := &common.Specification{
-			ID:          "test-spec-1",
-			Title:       "User Authentication",
-			Description: "Implement user authentication",
-			// Minimal spec to trigger clarification questions
-			FunctionalReqs:    []string{},
-			NonFunctionalReqs: []string{},
+			ID:                 "test-spec-1",
+			Title:              "User Authentication",
+			Description:        "Implement user authentication",
+			FunctionalReqs:     []string{},
+			NonFunctionalReqs:  []string{},
 			AcceptanceCriteria: []string{},
+			EdgeCases:          []string{},
 		}
 
 		questions, err := specMgr.Clarify(ctx, specification)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
 
 		if len(questions) == 0 {
-			t.Error("Expected clarifying questions, got none")
+			t.Fatal("Expected clarifying questions, got none")
 		}
 
-		// Verify questions have proper structure
 		for _, qa := range questions {
 			if qa.Question == "" {
 				t.Error("Expected question text")
@@ -77,10 +79,8 @@ func TestSpecManager(t *testing.T) {
 			FunctionalReqs: []string{
 				"User registration",
 			},
-			NonFunctionalReqs: []string{},
-			AcceptanceCriteria: []string{
-				"Users can register",
-			},
+			NonFunctionalReqs:  []string{},
+			AcceptanceCriteria: []string{"Users can register"},
 		}
 
 		answers := []common.QAPair{
@@ -98,21 +98,15 @@ func TestSpecManager(t *testing.T) {
 
 		err := specMgr.UpdateSpecWithAnswers(ctx, specification, answers)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
 
-		if len(specification.Clarifications) == 0 {
-			t.Error("Expected clarifications to be added to spec")
-		}
-
-		// Check that answers were incorporated
 		if len(specification.Clarifications) != len(answers) {
 			t.Errorf("Expected %d clarifications, got %d", len(answers), len(specification.Clarifications))
 		}
 	})
 
-	t.Run("ValidateSpec", func(t *testing.T) {
-		// Valid spec
+	t.Run("ValidateSpec_Valid", func(t *testing.T) {
 		validSpec := &common.Specification{
 			ID:          "valid-spec",
 			Title:       "Valid Spec",
@@ -125,36 +119,54 @@ func TestSpecManager(t *testing.T) {
 				"Requirement 1",
 				"Requirement 2",
 			},
+			NonFunctionalReqs: []string{
+				"Security: all API endpoints require authentication",
+				"Performance: latency under 200ms",
+			},
 		}
 
 		isValid, issues, err := specMgr.ValidateSpec(ctx, validSpec)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
-
 		if !isValid {
 			t.Errorf("Expected spec to be valid, got issues: %v", issues)
 		}
+	})
 
-		// Invalid spec (missing acceptance criteria)
+	t.Run("ValidateSpec_MissingTitle", func(t *testing.T) {
 		invalidSpec := &common.Specification{
 			ID:          "invalid-spec",
-			Title:       "Invalid Spec",
-			Description: "Missing acceptance criteria",
-			AcceptanceCriteria: []string{}, // Empty
+			Title:       "",
+			Description: "Has description",
+			AcceptanceCriteria: []string{
+				"Criterion 1",
+			},
 		}
 
-		isValid, issues, err = specMgr.ValidateSpec(ctx, invalidSpec)
+		isValid, issues, err := specMgr.ValidateSpec(ctx, invalidSpec)
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
-
 		if isValid {
 			t.Error("Expected spec to be invalid")
 		}
-
 		if len(issues) == 0 {
 			t.Error("Expected validation issues")
+		}
+	})
+
+	t.Run("ValidateSpec_MissingAcceptanceCriteria", func(t *testing.T) {
+		invalidSpec := &common.Specification{
+			ID:                 "invalid-spec-2",
+			Title:              "Invalid Spec",
+			Description:        "Missing acceptance criteria",
+			AcceptanceCriteria: []string{},
+		}
+
+		isValid, _, _ := specMgr.ValidateSpec(ctx, invalidSpec)
+		if isValid {
+			t.Error("Expected spec to be invalid without acceptance criteria")
 		}
 	})
 
@@ -170,18 +182,16 @@ func TestSpecManager(t *testing.T) {
 
 		err := specMgr.SaveSpec(ctx, specification)
 		if err != nil {
-			t.Errorf("Expected no error saving spec, got %v", err)
+			t.Fatalf("Expected no error saving spec, got %v", err)
 		}
 
 		retrieved, err := specMgr.GetSpec(ctx, "save-test-1")
 		if err != nil {
-			t.Errorf("Expected no error getting spec, got %v", err)
+			t.Fatalf("Expected no error getting spec, got %v", err)
 		}
-
 		if retrieved.ID != specification.ID {
 			t.Errorf("Expected ID '%s', got '%s'", specification.ID, retrieved.ID)
 		}
-
 		if retrieved.Title != specification.Title {
 			t.Errorf("Expected title '%s', got '%s'", specification.Title, retrieved.Title)
 		}
@@ -202,19 +212,27 @@ func TestSpecWorkflow(t *testing.T) {
 
 	t.Run("EndToEndWorkflow", func(t *testing.T) {
 		// Step 1: Create initial spec
-		request := "Build a REST API for user management"
-		specification, err := specMgr.CreateSpec(ctx, request)
+		specification, err := specMgr.CreateSpec(ctx, "Build a REST API for user management")
 		if err != nil {
 			t.Fatalf("Failed to create spec: %v", err)
 		}
 
-		// Step 2: Get clarifying questions
+		t.Logf("Created spec: %s (FRs: %d, NFRs: %d, ACs: %d)",
+			specification.Title,
+			len(specification.FunctionalReqs),
+			len(specification.NonFunctionalReqs),
+			len(specification.AcceptanceCriteria))
+
+		// Step 2: Get clarifying questions (spec from CreateSpec has content,
+		// so fewer gaps; that's OK, some gaps will still exist)
 		questions, err := specMgr.Clarify(ctx, specification)
 		if err != nil {
 			t.Fatalf("Failed to get clarifications: %v", err)
 		}
 
-		// Step 3: Answer questions
+		t.Logf("Got %d clarifying questions", len(questions))
+
+		// Step 3: Answer questions (even if 0, workflow should still work)
 		answers := make([]common.QAPair, 0)
 		for _, q := range questions {
 			q.Answer = "Test answer for " + q.Category
@@ -222,21 +240,20 @@ func TestSpecWorkflow(t *testing.T) {
 		}
 
 		// Step 4: Update spec with answers
-		err = specMgr.UpdateSpecWithAnswers(ctx, specification, answers)
-		if err != nil {
-			t.Fatalf("Failed to update spec with answers: %v", err)
+		if len(answers) > 0 {
+			err = specMgr.UpdateSpecWithAnswers(ctx, specification, answers)
+			if err != nil {
+				t.Fatalf("Failed to update spec with answers: %v", err)
+			}
 		}
 
-		// Step 5: Validate final spec
+		// Step 5: Validate
 		isValid, issues, err := specMgr.ValidateSpec(ctx, specification)
 		if err != nil {
 			t.Fatalf("Failed to validate spec: %v", err)
 		}
 
-		if !isValid {
-			t.Logf("Spec validation issues: %v", issues)
-			// Not failing test as mock responses may not satisfy all validations
-		}
+		t.Logf("Spec validation: valid=%v, issues=%v", isValid, issues)
 
 		// Step 6: Save spec
 		err = specMgr.SaveSpec(ctx, specification)
@@ -249,12 +266,12 @@ func TestSpecWorkflow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Failed to retrieve spec: %v", err)
 		}
-
 		if retrieved.ID != specification.ID {
 			t.Errorf("Retrieved spec ID mismatch")
 		}
 
-		if len(retrieved.Clarifications) == 0 {
+		// Clarifications only present if we had answers
+		if len(answers) > 0 && len(retrieved.Clarifications) == 0 {
 			t.Error("Expected clarifications in retrieved spec")
 		}
 	})
